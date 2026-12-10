@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inventory Management Architecture</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --ink: #0f172a;
+    --muted: #64748b;
+    --line: #e2e8f0;
+    --accent: #1d4ed8;
+    --accent-soft: #dbeafe;
+    --green: #15803d;
+    --green-soft: #dcfce7;
+    --yellow: #a16207;
+    --yellow-soft: #fef9c3;
+    --red: #b91c1c;
+    --red-soft: #fee2e2;
+    --code-bg: #f1f5f9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --ink: #e2e8f0;
+      --muted: #94a3b8;
+      --line: #263244;
+      --accent: #60a5fa;
+      --accent-soft: #172554;
+      --green: #4ade80;
+      --green-soft: #052e16;
+      --yellow: #facc15;
+      --yellow-soft: #422006;
+      --red: #f87171;
+      --red-soft: #450a0a;
+      --code-bg: #1e293b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px 64px; }
+  header { padding: 48px 0 24px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.01em; }
+  header p { margin: 0; color: var(--muted); max-width: 70ch; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 14px 0; font-size: 14px; }
+  nav a { color: var(--accent); text-decoration: none; }
+  nav a:hover { text-decoration: underline; }
+  section { padding-top: 40px; }
+  h2 { margin: 0 0 6px; font-size: 20px; }
+  h2 + p.lede { margin: 0 0 20px; color: var(--muted); max-width: 75ch; }
+  h3 { margin: 28px 0 8px; font-size: 15px; }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.88em; }
+  code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 20px; }
+  .table-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); background: var(--code-bg); white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .stat { font-size: 26px; font-weight: 600; line-height: 1.2; }
+  .stat-label { color: var(--muted); font-size: 13px; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .tag.blue { background: var(--accent-soft); color: var(--accent); }
+  .tag.green { background: var(--green-soft); color: var(--green); }
+  .tag.yellow { background: var(--yellow-soft); color: var(--yellow); }
+  .tag.red { background: var(--red-soft); color: var(--red); }
+  .tag.gray { background: var(--code-bg); color: var(--muted); }
+
+  /* diagram */
+  .diagram { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow-x: auto; }
+  .diagram svg { display: block; min-width: 760px; width: 100%; height: auto; }
+  .d-group { fill: none; stroke: var(--line); stroke-width: 1.5; }
+  .d-group-label { fill: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+  .d-box { fill: var(--bg); stroke: var(--muted); stroke-width: 1; }
+  .d-box.hi { fill: var(--accent-soft); stroke: var(--accent); }
+  .d-title { fill: var(--ink); font-size: 13px; font-weight: 600; }
+  .d-sub { fill: var(--muted); font-size: 11.5px; }
+  .d-arrow { stroke: var(--muted); stroke-width: 1.5; fill: none; marker-end: url(#arrow); }
+  .d-arrow.hi { stroke: var(--accent); marker-end: url(#arrow-hi); }
+  .d-label { fill: var(--accent); font-size: 11.5px; font-weight: 600; }
+  .d-label.muted { fill: var(--muted); font-weight: 400; }
+
+  /* flow steps */
+  ol.steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+  ol.steps li { counter-increment: step; position: relative; padding: 0 0 18px 44px; }
+  ol.steps li::before {
+    content: counter(step); position: absolute; left: 0; top: 0;
+    width: 28px; height: 28px; border-radius: 50%;
+    background: var(--accent-soft); color: var(--accent);
+    font-weight: 700; font-size: 13px; display: grid; place-items: center;
+  }
+  ol.steps li::after { content: ""; position: absolute; left: 13px; top: 32px; bottom: 4px; width: 2px; background: var(--line); }
+  ol.steps li:last-child::after { display: none; }
+  ol.steps .where { display: block; color: var(--muted); font-size: 13px; }
+  ol.steps strong { display: block; }
+
+  .notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .notes li { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--yellow); border-radius: 6px; padding: 10px 14px; }
+  .notes li.red { border-left-color: var(--red); }
+  .notes li.gray { border-left-color: var(--muted); }
+  .notes b { display: block; }
+  .notes span { color: var(--muted); font-size: 14px; }
+
+  pre { margin: 0; background: var(--code-bg); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font-size: 13px; line-height: 1.5; }
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+  @media (max-width: 520px) { header { padding-top: 32px; } header h1 { font-size: 24px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>Factory Inventory Management System</h1>
+  <p>A demo full-stack application: a Vue 3 single-page app talking to a FastAPI backend that serves in-memory mock data loaded from JSON files. There is no database.</p>
+  <nav aria-label="Sections">
+    <a href="#architecture">Architecture</a>
+    <a href="#stack">Tech stack</a>
+    <a href="#flow">Data flow</a>
+    <a href="#filters">Filters</a>
+    <a href="#api">API</a>
+    <a href="#data">Data</a>
+    <a href="#layout">Repo layout</a>
+    <a href="#gaps">Known gaps</a>
+  </nav>
+</header>
+
+<section>
+  <div class="grid">
+    <div class="card"><div class="stat">2</div><div class="stat-label">Processes: Vite on :3000, uvicorn on :8001</div></div>
+    <div class="card"><div class="stat">14</div><div class="stat-label">Read-only GET endpoints, no auth</div></div>
+    <div class="card"><div class="stat">6</div><div class="stat-label">Routed views, plus 4 shared filters</div></div>
+    <div class="card"><div class="stat">40</div><div class="stat-label">Backend pytest tests, none on the frontend</div></div>
+  </div>
+</section>
+
+<section id="architecture">
+  <h2>System architecture</h2>
+  <p class="lede">The browser calls the API directly and cross-origin: Vite has no proxy, so the backend's permissive CORS configuration is what makes it work. The API reads from module-level lists filled once at startup from JSON files.</p>
+
+  <div class="diagram">
+    <svg viewBox="0 0 1000 400" role="img" aria-labelledby="diag-title diag-desc">
+      <title id="diag-title">System architecture</title>
+      <desc id="diag-desc">The Vue app in the browser sends GET requests to the FastAPI backend, which filters in-memory lists loaded at startup from JSON files, and returns JSON.</desc>
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+        <marker id="arrow-hi" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker>
+      </defs>
+
+      <!-- Client -->
+      <rect class="d-group" x="20" y="40" width="340" height="335" rx="10"/>
+      <text class="d-group-label" x="36" y="62">Browser: Vue 3 SPA (Vite, :3000)</text>
+
+      <rect class="d-box" x="40" y="80" width="300" height="62" rx="6"/>
+      <text class="d-title" x="56" y="105">FilterBar + useFilters</text>
+      <text class="d-sub" x="56" y="124">Shared refs: period, warehouse, category, status</text>
+
+      <rect class="d-box" x="40" y="172" width="300" height="92" rx="6"/>
+      <text class="d-title" x="56" y="197">Views (vue-router)</text>
+      <text class="d-sub" x="56" y="216">Dashboard, Inventory, Orders, Demand,</text>
+      <text class="d-sub" x="56" y="232">Spending, Reports. Raw data in refs,</text>
+      <text class="d-sub" x="56" y="248">derived data in computed, SVG/CSS charts</text>
+
+      <rect class="d-box hi" x="40" y="294" width="300" height="62" rx="6"/>
+      <text class="d-title" x="56" y="319">api.js (axios)</text>
+      <text class="d-sub" x="56" y="338">Builds query strings, base URL hardcoded</text>
+
+      <path class="d-arrow" d="M190 142 L190 170"/>
+      <path class="d-arrow" d="M190 264 L190 292"/>
+
+      <!-- Network -->
+      <path class="d-arrow hi" d="M340 316 L490 316"/>
+      <text class="d-label" x="415" y="308" text-anchor="middle">GET /api/*</text>
+      <path class="d-arrow" d="M490 340 L340 340"/>
+      <text class="d-label muted" x="415" y="358" text-anchor="middle">JSON</text>
+      <text class="d-label muted" x="415" y="274" text-anchor="middle">cross-origin,</text>
+      <text class="d-label muted" x="415" y="288" text-anchor="middle">no proxy</text>
+
+      <!-- Server -->
+      <rect class="d-group" x="490" y="40" width="300" height="335" rx="10"/>
+      <text class="d-group-label" x="506" y="62">Backend: FastAPI (uvicorn, :8001)</text>
+
+      <rect class="d-box" x="510" y="80" width="260" height="84" rx="6"/>
+      <text class="d-title" x="526" y="105">Pydantic response models</text>
+      <text class="d-sub" x="526" y="124">InventoryItem, Order, DemandForecast,</text>
+      <text class="d-sub" x="526" y="140">BacklogItem. Summary and spending</text>
+      <text class="d-sub" x="526" y="156">endpoints return raw dicts</text>
+
+      <rect class="d-box" x="510" y="192" width="260" height="84" rx="6"/>
+      <text class="d-title" x="526" y="217">Filtering and aggregation</text>
+      <text class="d-sub" x="526" y="236">apply_filters, filter_by_month,</text>
+      <text class="d-sub" x="526" y="252">dashboard summary, quarterly reports</text>
+
+      <rect class="d-box hi" x="510" y="294" width="260" height="62" rx="6"/>
+      <text class="d-title" x="526" y="319">Route handlers + CORS</text>
+      <text class="d-sub" x="526" y="338">Origins "*", all methods and headers</text>
+
+      <path class="d-arrow" d="M640 294 L640 278"/>
+      <path class="d-arrow" d="M640 192 L640 166"/>
+
+      <!-- Data -->
+      <path class="d-arrow" d="M790 234 L840 234"/>
+      <text class="d-label muted" x="815" y="224" text-anchor="middle">reads</text>
+
+      <rect class="d-group" x="840" y="40" width="140" height="335" rx="10"/>
+      <text class="d-group-label" x="856" y="62">Data</text>
+
+      <rect class="d-box" x="856" y="80" width="108" height="84" rx="6"/>
+      <text class="d-title" x="868" y="105">data/*.json</text>
+      <text class="d-sub" x="868" y="124">7 files, static</text>
+      <text class="d-sub" x="868" y="140">No database</text>
+
+      <rect class="d-box" x="856" y="192" width="108" height="84" rx="6"/>
+      <text class="d-title" x="868" y="217">mock_data.py</text>
+      <text class="d-sub" x="868" y="236">Module-level</text>
+      <text class="d-sub" x="868" y="252">lists in memory</text>
+
+      <path class="d-arrow" d="M910 164 L910 190"/>
+      <text class="d-label muted" x="910" y="310" text-anchor="middle">Loaded once at</text>
+      <text class="d-label muted" x="910" y="326" text-anchor="middle">import time.</text>
+      <text class="d-label muted" x="910" y="342" text-anchor="middle">Restart to reload.</text>
+    </svg>
+  </div>
+</section>
+
+<section id="stack">
+  <h2>Tech stack</h2>
+  <p class="lede">"Declared" is the range in the manifest. "Installed" is what the local lockfile resolved on this machine; both lockfiles are gitignored, so installed versions vary.</p>
+
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>Layer</th><th>Technology</th><th>Declared</th><th>Installed</th><th>Role</th></tr></thead>
+      <tbody>
+        <tr><td rowspan="5">Frontend</td><td>Vue 3</td><td><code>^3.4.21</code></td><td>3.5.47</td><td>UI, Composition API inside <code>setup()</code></td></tr>
+        <tr><td>vue-router</td><td><code>^4.3.0</code></td><td>4.6.5</td><td>History-mode routing, 6 routes</td></tr>
+        <tr><td>axios</td><td><code>^1.6.7</code></td><td>1.22.0</td><td>HTTP client</td></tr>
+        <tr><td>Vite</td><td><code>^8.0.0</code></td><td>8.4.2</td><td>Dev server (port 3000) and build</td></tr>
+        <tr><td>@vitejs/plugin-vue</td><td><code>^6.0.0</code></td><td>6.1.1</td><td>SFC compilation</td></tr>
+        <tr><td rowspan="3">Backend</td><td>FastAPI</td><td><code>&gt;=0.110.0</code></td><td>0.166.0</td><td>HTTP API, Swagger UI at <code>/docs</code></td></tr>
+        <tr><td>uvicorn</td><td><code>&gt;=0.24.0</code></td><td>0.56.0</td><td>ASGI server, port 8001</td></tr>
+        <tr><td>Pydantic</td><td><code>&gt;=2.5.0</code></td><td>2.14.4</td><td>Response validation</td></tr>
+        <tr><td rowspan="2">Tooling</td><td>uv, Python</td><td><code>&gt;=3.11</code></td><td>-</td><td>Dependency management and runner for the backend</td></tr>
+        <tr><td>pytest, httpx</td><td><code>&gt;=8.0.0</code>, <code>&gt;=0.27.0</code></td><td>9.2.0, 0.29.0</td><td>Backend tests with FastAPI <code>TestClient</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Notable choices</h3>
+  <div class="grid">
+    <div class="card"><b>No state library</b><br><span class="stat-label">Shared state is module-level refs in composables: <code>useFilters</code>, <code>useI18n</code> (en/ja), <code>useAuth</code> (mock user).</span></div>
+    <div class="card"><b>No chart library</b><br><span class="stat-label">Charts are hand-written inline SVG (donut, trend lines) and CSS bars.</span></div>
+    <div class="card"><b>No TypeScript, no linter</b><br><span class="stat-label">Plain JavaScript. Node <code>^20.19 || &gt;=22.12</code> is required by Vite 8.</span></div>
+  </div>
+</section>
+
+<section id="flow">
+  <h2>Data flow</h2>
+  <p class="lede">One full round trip on the Dashboard when the user selects Warehouse = Tokyo.</p>
+
+  <div class="card">
+    <ol class="steps">
+      <li>
+        <strong>The select writes a shared ref</strong>
+        The <code>v-model</code> on the warehouse select updates <code>selectedLocation</code>.
+        <span class="where">client/src/components/FilterBar.vue, client/src/composables/useFilters.js</span>
+      </li>
+      <li>
+        <strong>The view's watcher fires</strong>
+        Dashboard watches all four filter refs and calls <code>loadData()</code>.
+        <span class="where">client/src/views/Dashboard.vue</span>
+      </li>
+      <li>
+        <strong>Four requests start in parallel</strong>
+        <code>getCurrentFilters()</code> renames period to <code>month</code> and drops it when set to "all". <code>Promise.all</code> then calls summary, orders, inventory and backlog.
+        <span class="where">Dashboard.vue loadData()</span>
+      </li>
+      <li>
+        <strong>api.js builds the URL</strong>
+        For example <code>GET http://localhost:8001/api/orders?warehouse=Tokyo</code>. Values that are empty or "all" are not sent.
+        <span class="where">client/src/api.js</span>
+      </li>
+      <li>
+        <strong>FastAPI filters in memory</strong>
+        <code>apply_filters</code> then <code>filter_by_month</code> run over the lists loaded from the JSON files. The summary endpoint also aggregates (inventory value, low stock, pending orders).
+        <span class="where">server/main.py, server/mock_data.py</span>
+      </li>
+      <li>
+        <strong>Pydantic validates the response</strong>
+        Lists go through <code>response_model</code> (<code>Order</code>, <code>InventoryItem</code>, <code>BacklogItem</code>). The dashboard summary is returned as a plain dict.
+        <span class="where">server/main.py</span>
+      </li>
+      <li>
+        <strong>Results land in refs</strong>
+        <code>summary</code>, <code>allOrders</code>, <code>inventoryItems</code>, <code>allBacklogItems</code>.
+        <span class="where">Dashboard.vue</span>
+      </li>
+      <li>
+        <strong>Computed properties re-derive the view</strong>
+        Order status donut, on-time rate and average order value, inventory value by category, monthly trend, top products, shortages, revenue goal.
+        <span class="where">Dashboard.vue computed: statusData, orderHealthMetrics, categoryData, orderTrendData, topProducts, backlogItems, revenueGoal</span>
+      </li>
+      <li>
+        <strong>The template renders</strong>
+        KPIs, SVG donut, CSS bars and tables update without a page reload.
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section id="filters">
+  <h2>Filter system</h2>
+  <p class="lede">Four filters live in a global <code>FilterBar</code> rendered on every route. Each view subscribes only to the ones its endpoints understand, so some filters do nothing on some pages.</p>
+
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>View</th><th>Period</th><th>Warehouse</th><th>Category</th><th>Status</th><th>Endpoints called</th></tr></thead>
+      <tbody>
+        <tr><td>Dashboard</td><td><span class="tag green">server</span></td><td><span class="tag green">server</span></td><td><span class="tag green">server</span></td><td><span class="tag green">server</span></td><td class="mono">dashboard/summary, orders, inventory, backlog</td></tr>
+        <tr><td>Orders</td><td><span class="tag green">server</span></td><td><span class="tag green">server</span></td><td><span class="tag green">server</span></td><td><span class="tag green">server</span></td><td class="mono">orders</td></tr>
+        <tr><td>Inventory</td><td><span class="tag gray">none</span></td><td><span class="tag green">server</span></td><td><span class="tag green">server</span></td><td><span class="tag gray">none</span></td><td class="mono">inventory</td></tr>
+        <tr><td>Demand</td><td><span class="tag gray">none</span></td><td><span class="tag green">server</span></td><td><span class="tag green">server</span></td><td><span class="tag gray">none</span></td><td class="mono">demand, inventory</td></tr>
+        <tr><td>Spending</td><td><span class="tag yellow">client</span></td><td><span class="tag gray">none</span></td><td><span class="tag gray">none</span></td><td><span class="tag gray">none</span></td><td class="mono">spending/*</td></tr>
+        <tr><td>Reports</td><td><span class="tag gray">none</span></td><td><span class="tag gray">none</span></td><td><span class="tag gray">none</span></td><td><span class="tag gray">none</span></td><td class="mono">reports/*</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="stat-label" style="margin-top:8px"><span class="tag green">server</span> sent as a query parameter and filtered by the API. <span class="tag yellow">client</span> fetched once, only computed properties react. <span class="tag gray">none</span> ignored.</p>
+
+  <h3>Filter values and matching rules</h3>
+  <ul>
+    <li><b>Period</b>: <code>all</code> or <code>2025-01</code> to <code>2025-12</code>, sent as <code>month</code>. The API also accepts <code>Q1-2025</code> to <code>Q4-2025</code>, but the UI never sends them. A month is matched as a substring of <code>order_date</code>.</li>
+    <li><b>Warehouse</b>: San Francisco, London, Tokyo. Exact, case-sensitive match.</li>
+    <li><b>Category</b>: circuit boards, sensors, actuators, controllers, power supplies. Case-insensitive match.</li>
+    <li><b>Status</b>: delivered, shipped, processing, backordered. Case-insensitive match.</li>
+  </ul>
+</section>
+
+<section id="api">
+  <h2>API surface</h2>
+  <p class="lede">Every route is a GET. Base URL <code>http://localhost:8001</code>, interactive docs at <code>/docs</code>.</p>
+
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>Path</th><th>Query parameters</th><th>Returns</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">/api/inventory</td><td>warehouse, category</td><td>List of <code>InventoryItem</code></td></tr>
+        <tr><td class="mono">/api/inventory/{item_id}</td><td>-</td><td><code>InventoryItem</code>, 404 if missing</td></tr>
+        <tr><td class="mono">/api/orders</td><td>warehouse, category, status, month</td><td>List of <code>Order</code></td></tr>
+        <tr><td class="mono">/api/orders/{order_id}</td><td>-</td><td><code>Order</code>, 404 if missing</td></tr>
+        <tr><td class="mono">/api/demand</td><td>-</td><td>List of <code>DemandForecast</code></td></tr>
+        <tr><td class="mono">/api/backlog</td><td>-</td><td>List of <code>BacklogItem</code>, with <code>has_purchase_order</code></td></tr>
+        <tr><td class="mono">/api/dashboard/summary</td><td>warehouse, category, status, month</td><td>Dict: inventory value, low stock, pending orders, backlog count, orders value</td></tr>
+        <tr><td class="mono">/api/spending/summary</td><td>-</td><td>Dict (no response model)</td></tr>
+        <tr><td class="mono">/api/spending/monthly</td><td>-</td><td>List (no response model)</td></tr>
+        <tr><td class="mono">/api/spending/categories</td><td>-</td><td>List (no response model)</td></tr>
+        <tr><td class="mono">/api/spending/transactions</td><td>-</td><td>List (no response model)</td></tr>
+        <tr><td class="mono">/api/reports/quarterly</td><td>-</td><td>Per-quarter orders, revenue, fulfillment rate</td></tr>
+        <tr><td class="mono">/api/reports/monthly-trends</td><td>-</td><td>Per-month order count, revenue, delivered count</td></tr>
+        <tr><td class="mono">/</td><td>-</td><td>Message and version</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="data">
+  <h2>Mock data</h2>
+  <p class="lede">Seven JSON files in <code>server/data/</code>, read once by <code>server/mock_data.py</code> when the server starts. Nothing is written back.</p>
+
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>File</th><th>Content</th><th>Size</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">inventory.json</td><td>Stock items across 3 warehouses and 5 categories</td><td>32 items</td></tr>
+        <tr><td class="mono">orders.json</td><td>Orders for 2025-01 to 2025-12, each with line items. Delivered 150, Shipped 46, Processing 32, Backordered 22</td><td>250 orders</td></tr>
+        <tr><td class="mono">demand_forecasts.json</td><td>Current vs forecasted demand and trend per SKU</td><td>9 records</td></tr>
+        <tr><td class="mono">backlog_items.json</td><td>Shortages with priority and days delayed</td><td>4 records</td></tr>
+        <tr><td class="mono">purchase_orders.json</td><td>Purchase orders linked to backlog items</td><td>empty list</td></tr>
+        <tr><td class="mono">spending.json</td><td>Summary, 12 months of spend by type, 4 spend categories</td><td>1 object</td></tr>
+        <tr><td class="mono">transactions.json</td><td>Recent transactions</td><td>56 records</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="stat-label" style="margin-top:8px"><code>server/generate_data.py</code> only writes <code>orders.json</code>, and its product catalog no longer matches the committed file.</p>
+</section>
+
+<section id="layout">
+  <h2>Repository layout</h2>
+  <p class="lede">Where things live.</p>
+<pre>inventory-management/
+  client/                 Vue 3 + Vite SPA
+    src/
+      views/              Dashboard, Inventory, Orders, Demand, Spending, Reports
+      components/         FilterBar, modals, ProfileMenu, LanguageSwitcher
+      composables/        useFilters, useI18n, useAuth
+      locales/            en.js, ja.js
+      api.js              axios client
+      main.js             router + app bootstrap
+  server/                 FastAPI backend
+    main.py               app, models, all routes, filtering logic
+    mock_data.py          loads data/*.json into memory
+    generate_data.py      writes orders.json
+    data/*.json           mock data
+  tests/backend/          pytest + FastAPI TestClient
+  scripts/                start.sh, stop.sh
+  .claude/                agents, slash commands, skills, hooks
+  docs/                   screenshot and this page</pre>
+
+  <h3>Running it</h3>
+<pre># Backend (http://localhost:8001/docs)
+cd server &amp;&amp; uv run python main.py
+
+# Frontend (http://localhost:3000)
+cd client &amp;&amp; npm install &amp;&amp; npm run dev
+
+# Backend tests
+cd tests &amp;&amp; uv run pytest</pre>
+</section>
+
+<section id="gaps">
+  <h2>Known gaps</h2>
+  <p class="lede">Mismatches between code, docs and tests found while reading the repository. Worth knowing before building on top of it.</p>
+
+  <ul class="notes">
+    <li class="red">
+      <b>The frontend calls endpoints that do not exist</b>
+      <span><code>api.js</code> defines <code>/api/tasks</code> (GET, POST, PATCH, DELETE) and <code>/api/purchase-orders</code> (POST, GET). The backend has no such routes and no POST, PATCH or DELETE at all. <code>App.vue</code> calls <code>getTasks()</code> on load and only logs the failure.</span>
+    </li>
+    <li class="red">
+      <b>Dashboard uses an unregistered component</b>
+      <span>The template renders <code>&lt;PurchaseOrderModal&gt;</code>, which is not imported and has no file in <code>components/</code>. The <code>PurchaseOrder</code> model and the empty <code>purchase_orders.json</code> suggest an unfinished or removed feature.</span>
+    </li>
+    <li>
+      <b>API base URL and CORS</b>
+      <span>The base URL is hardcoded in <code>api.js</code> (and again in <code>Reports.vue</code>, which bypasses <code>api.js</code>). The backend allows all origins with credentials enabled, which is fine for a local demo but not for deployment.</span>
+    </li>
+    <li>
+      <b>Inconsistent filtering and typing</b>
+      <span>Quarterly reports use hardcoded month checks instead of <code>QUARTER_MAP</code>. Spending and reports endpoints return raw dicts without response models. The dashboard backlog count is not filtered, so it can disagree with the filtered shortages table.</span>
+    </li>
+    <li>
+      <b>Test coverage</b>
+      <span>40 backend tests exist. <code>/api/orders*</code> and <code>/api/reports/*</code> are not covered, there are no frontend tests, and there is no CI configuration. <code>tests/README.md</code> and <code>TEST_SUMMARY.md</code> quote 51 and 55 tests and reference a <code>test_orders.py</code> that does not exist.</span>
+    </li>
+    <li class="gray">
+      <b>Dead or stale pieces</b>
+      <span><code>Backlog.vue</code> is not routed. The README says every endpoint supports the four filters, which is only true for orders and the dashboard summary. The <code>mock_data.py</code> docstring says the data is from September 2025, while orders span all of 2025.</span>
+    </li>
+  </ul>
+</section>
+
+<footer>
+  Based on a static reading of the repository on 2026-12-10. Files for <code>Orders.vue</code>, <code>Inventory.vue</code>, <code>Demand.vue</code>, <code>Reports.vue</code> and the modals were only skimmed for imports and API calls, and runtime behavior of the gaps above was not exercised in a browser.
+</footer>
+
+</div>
+</body>
+</html>
